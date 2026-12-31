@@ -101,17 +101,21 @@ def load_iceberg(source, destination):
 
 
 with DAG(
-    dag_id="myporto_postgres_to_iceberg_etl_V2",
+    dag_id="myporto_postgres_to_iceberg_etl_V3",
     description="Snapshot harian PostgreSQL MyPorto ke Apache Iceberg",
     default_args={
         "owner": "sayid",
-        "retries": 1,
+        "retries": 3,
         "retry_delay": timedelta(minutes=5),
+        "retry_exponential_backoff": True,
+        "max_retry_delay": timedelta(minutes=30),
     },
-    schedule="@daily",
+    # Hindari waktu mulai yang sama dengan DAG BigQuery (@daily).
+    schedule="30 0 * * *",
     start_date=datetime(2026, 1, 1),
     catchup=False,
     max_active_runs=1,
+    max_active_tasks=2,
     tags=["etl", "postgres", "iceberg", "myporto"],
 ) as dag:
     loads = {
