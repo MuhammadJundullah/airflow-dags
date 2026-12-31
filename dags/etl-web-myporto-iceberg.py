@@ -2,7 +2,9 @@ from contextlib import closing
 from datetime import datetime, timedelta
 import os
 
-from airflow.sdk import DAG, task
+from airflow.sdk import DAG, Connection, task
+
+ICEBERG_CONN_ID = "apache_iceberg_datalake_huggingface"
 
 TABLES = {
     "Users": "dim_users",
@@ -75,12 +77,22 @@ def load_iceberg(source, destination):
     from airflow.providers.postgres.hooks.postgres import PostgresHook
     from pyiceberg.catalog import load_catalog
 
+    connection = Connection.get(ICEBERG_CONN_ID)
+    if connection.conn_type != "iceberg" or not connection.host:
+        raise ValueError(f"Periksa tipe iceberg dan Catalog URI pada {ICEBERG_CONN_ID}")
+    properties = dict(connection.extra_dejson or {})
+    namespace = properties.pop("namespace", None) or os.environ.get(
+        "MYPORTO_ICEBERG_NAMESPACE", "myporto"
+    )
+    properties.update(type="rest", uri=connection.host)
+    if connection.login and connection.password:
+        properties["credential"] = f"{connection.login}:{connection.password}"
+    catalog = load_catalog(ICEBERG_CONN_ID, **properties)
+
     hook = PostgresHook(postgres_conn_id="1")
     with closing(hook.get_conn()) as conn, closing(conn.cursor()) as cursor:
         data = extract_table(cursor, source)
 
-    catalog = load_catalog("myporto")
-    namespace = os.environ.get("MYPORTO_ICEBERG_NAMESPACE", "myporto")
     identifier = f"{namespace}.{destination}"
     catalog.create_namespace_if_not_exists(namespace)
     table = catalog.create_table_if_not_exists(identifier, schema=data.schema)
