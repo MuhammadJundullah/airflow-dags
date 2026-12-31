@@ -101,7 +101,7 @@ def load_iceberg(source, destination):
 
 
 with DAG(
-    dag_id="myporto_postgres_to_iceberg_etl",
+    dag_id="myporto_postgres_to_iceberg_etl_V2",
     description="Snapshot harian PostgreSQL MyPorto ke Apache Iceberg",
     default_args={
         "owner": "sayid",
