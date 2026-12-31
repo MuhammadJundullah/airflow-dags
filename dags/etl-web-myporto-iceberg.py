@@ -1,10 +1,14 @@
 from contextlib import closing
 from datetime import datetime, timedelta
-import os
+import logging
+from time import sleep
 
 from airflow.sdk import DAG, Connection, task
+from airflow.sdk.exceptions import AirflowFailException, AirflowNotFoundException
 
 ICEBERG_CONN_ID = "apache_iceberg_datalake_huggingface"
+
+BRONZE_NAMESPACE = "bronze"
 
 TABLES = {
     "Users": "dim_users",
@@ -72,15 +76,29 @@ def extract_table(cursor, source):
     return pa.Table.from_pylist(rows, schema=schema)
 
 
-def catalog_config(connection):
-    from airflow.exceptions import AirflowFailException
+def get_iceberg_connection():
+    # Ulangi hanya pencarian koneksi, sebelum membaca data atau menulis snapshot.
+    for delay in (5, 10, None):
+        try:
+            return Connection.get(ICEBERG_CONN_ID)
+        except AirflowNotFoundException:
+            if delay is None:
+                logging.error(
+                    "Worker tidak menemukan %s setelah 3 percobaan. Periksa Admin > "
+                    "Connections dan log Execution API Airflow.", ICEBERG_CONN_ID,
+                )
+                raise
+            logging.warning("Koneksi %s belum tersedia, coba lagi dalam %s detik.",
+                            ICEBERG_CONN_ID, delay)
+            sleep(delay)
 
+
+def catalog_config(connection):
     if connection.conn_type != "iceberg" or not connection.host:
         raise ValueError(f"Periksa tipe iceberg dan Catalog URI pada {ICEBERG_CONN_ID}")
     properties = dict(connection.extra_dejson or {})
-    namespace = properties.pop("namespace", None) or os.environ.get(
-        "MYPORTO_ICEBERG_NAMESPACE", "myporto"
-    )
+    # Koneksi bisa dipakai DAG lain. Tujuan DAG ini selalu di bronze.
+    properties.pop("namespace", None)
     properties.update(type="rest", uri=connection.host)
     # Kunci HFAK hanya untuk gateway S3 Hugging Face, jangan kirim sebagai OAuth Railway.
     if (connection.login or "").startswith("HFAK"):
@@ -95,20 +113,19 @@ def catalog_config(connection):
         })
     elif connection.login and connection.password:
         properties["credential"] = f"{connection.login}:{connection.password}"
-    return namespace, properties
+    return properties
 
 
 @task
 def load_iceberg(source, destination):
-    from airflow.exceptions import AirflowFailException
     from airflow.providers.postgres.hooks.postgres import PostgresHook
     from pyiceberg.catalog import load_catalog
 
-    namespace, properties = catalog_config(Connection.get(ICEBERG_CONN_ID))
+    properties = catalog_config(get_iceberg_connection())
     catalog = load_catalog(ICEBERG_CONN_ID, **properties)
 
-    identifier = f"{namespace}.{destination}"
-    catalog.create_namespace_if_not_exists(namespace)
+    identifier = f"{BRONZE_NAMESPACE}.{destination}"
+    catalog.create_namespace_if_not_exists(BRONZE_NAMESPACE)
     hook = PostgresHook(postgres_conn_id="1")
     with closing(hook.get_conn()) as conn, closing(conn.cursor()) as cursor:
         data = extract_table(cursor, source)
@@ -131,13 +148,11 @@ def load_iceberg(source, destination):
 
 with DAG(
     dag_id="myporto_postgres_to_iceberg_etl_V4",
-    description="Snapshot harian PostgreSQL MyPorto ke Apache Iceberg",
+    description="Snapshot harian PostgreSQL MyPorto ke layer bronze Apache Iceberg",
     default_args={
         "owner": "sayid",
-        "retries": 3,
-        "retry_delay": timedelta(minutes=5),
-        "retry_exponential_backoff": True,
-        "max_retry_delay": timedelta(minutes=30),
+        "retries": 1,
+        "retry_delay": timedelta(minutes=1),
     },
     # Hindari waktu mulai yang sama dengan DAG BigQuery (@daily).
     schedule="30 0 * * *",
