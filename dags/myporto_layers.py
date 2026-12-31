@@ -41,6 +41,7 @@ def catalog_properties(conn):
 
 
 def run_layer(catalog, layer, props):
+    import pyarrow as pa
     import pyarrow.parquet as pq
 
     def check_endpoint(table):
@@ -57,7 +58,13 @@ def run_layer(catalog, layer, props):
         for name in SILVER:
             table = catalog.load_table(f"{source}.{name}")
             check_endpoint(table)
-            pq.write_table(table.scan().to_arrow(), work / "input" / f"{name}.parquet")
+            data = table.scan().to_arrow()
+            if name == "fact_projects" and "featured" not in data.column_names:
+                # Older snapshots lack the flag. Preserve unknown values in silver.
+                logging.warning("%s.fact_projects lacks featured; staging NULL booleans", source)
+                data = data.append_column("featured", pa.nulls(data.num_rows, type=pa.bool_()))
+            pq.write_table(data, work / "input" / f"{name}.parquet")
+            del data
 
         subprocess.run(
             [os.environ.get("MYPORTO_DBT_BIN", "/opt/airflow/dbt-venv/bin/dbt"),

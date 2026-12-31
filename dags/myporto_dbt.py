@@ -22,7 +22,7 @@ def transform(layer):
 
 
 with DAG(
-    dag_id="myporto_dbt_iceberg_V1",
+    dag_id="myporto_dbt_iceberg_V2",
     schedule="30 0 * * *",
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
     catchup=False,
