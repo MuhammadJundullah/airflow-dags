@@ -72,12 +72,9 @@ def extract_table(cursor, source):
     return pa.Table.from_pylist(rows, schema=schema)
 
 
-@task
-def load_iceberg(source, destination):
-    from airflow.providers.postgres.hooks.postgres import PostgresHook
-    from pyiceberg.catalog import load_catalog
+def catalog_config(connection):
+    from airflow.exceptions import AirflowFailException
 
-    connection = Connection.get(ICEBERG_CONN_ID)
     if connection.conn_type != "iceberg" or not connection.host:
         raise ValueError(f"Periksa tipe iceberg dan Catalog URI pada {ICEBERG_CONN_ID}")
     properties = dict(connection.extra_dejson or {})
@@ -85,23 +82,55 @@ def load_iceberg(source, destination):
         "MYPORTO_ICEBERG_NAMESPACE", "myporto"
     )
     properties.update(type="rest", uri=connection.host)
-    if connection.login and connection.password:
+    # Kunci HFAK hanya untuk gateway S3 Hugging Face, jangan kirim sebagai OAuth Railway.
+    if (connection.login or "").startswith("HFAK"):
+        if not connection.password:
+            raise AirflowFailException("Lengkapi Secret Access Key S3 di Client Secret.")
+        properties.update({
+            "s3.endpoint": "https://sayidj.s3.hf.co",
+            "s3.region": "us-east-1",
+            "s3.force-virtual-addressing": "false",
+            "s3.access-key-id": connection.login,
+            "s3.secret-access-key": connection.password,
+        })
+    elif connection.login and connection.password:
         properties["credential"] = f"{connection.login}:{connection.password}"
+    return namespace, properties
+
+
+@task
+def load_iceberg(source, destination):
+    from airflow.exceptions import AirflowFailException
+    from airflow.providers.postgres.hooks.postgres import PostgresHook
+    from pyiceberg.catalog import load_catalog
+
+    namespace, properties = catalog_config(Connection.get(ICEBERG_CONN_ID))
     catalog = load_catalog(ICEBERG_CONN_ID, **properties)
 
+    identifier = f"{namespace}.{destination}"
+    catalog.create_namespace_if_not_exists(namespace)
     hook = PostgresHook(postgres_conn_id="1")
     with closing(hook.get_conn()) as conn, closing(conn.cursor()) as cursor:
         data = extract_table(cursor, source)
 
-    identifier = f"{namespace}.{destination}"
-    catalog.create_namespace_if_not_exists(namespace)
     table = catalog.create_table_if_not_exists(identifier, schema=data.schema)
-    table.overwrite(data)
+    if properties.get("s3.access-key-id", "").startswith("HFAK"):
+        if table.io.properties.get("s3.endpoint") != properties["s3.endpoint"]:
+            raise AirflowFailException("Endpoint S3 dari katalog berbeda dari koneksi Airflow.")
+    try:
+        table.overwrite(data)
+    except OSError as exc:
+        if "ACCESS_DENIED" not in str(exc) and "AccessDenied" not in str(exc):
+            raise
+        raise AirflowFailException(
+            f"Akses S3 ditolak untuk {identifier}. Periksa kunci S3 dan izin tulis "
+            f"bucket di koneksi {ICEBERG_CONN_ID}."
+        ) from exc
     print(f"{data.num_rows} baris dimuat ke Iceberg {identifier}")
 
 
 with DAG(
-    dag_id="myporto_postgres_to_iceberg_etl_V3",
+    dag_id="myporto_postgres_to_iceberg_etl_V4",
     description="Snapshot harian PostgreSQL MyPorto ke Apache Iceberg",
     default_args={
         "owner": "sayid",
