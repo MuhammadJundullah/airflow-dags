@@ -7,7 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 CONNECTION = "apache_iceberg_datalake_huggingface"
-PROJECT = Path(__file__).resolve().parents[1] / "dbt" / "myporto"
+PROJECT = Path(os.environ.get("MYPORTO_DBT_PROJECT_DIR", "/opt/airflow/dbt/myporto"))
 SILVER = (
     "dim_users", "dim_about", "dim_techstack", "dim_jobdesk",
     "fact_projects", "fact_certificates", "fact_educations", "fact_experiences",
