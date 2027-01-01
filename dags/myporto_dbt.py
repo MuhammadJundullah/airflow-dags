@@ -4,7 +4,7 @@ from pathlib import Path
 
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
-from airflow.sdk import DAG
+from airflow.sdk import DAG, literal
 
 
 def bronze_date(logical_date, dag_run):
@@ -17,11 +17,12 @@ def bronze_date(logical_date, dag_run):
 
 
 def build(layer):
+    script = Path(__file__).resolve().parent / "myporto_spark" / "build.sh"
     return BashOperator(
         task_id=f"build_{layer}",
         bash_command='exec bash "$SPARK_BUILD_SCRIPT" "$DBT_LAYER"',
         env={
-            "SPARK_BUILD_SCRIPT": str(Path(__file__).resolve().parent / "myporto_spark" / "build.sh"),
+            "SPARK_BUILD_SCRIPT": literal(str(script)),
             "DBT_LAYER": layer,
         },
         append_env=True,
@@ -36,7 +37,7 @@ def build(layer):
 
 
 with DAG(
-    dag_id="myporto_dbt_iceberg_V2",
+    dag_id="myporto_dbt_iceberg_V3",
     schedule="30 0 * * *",
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
     catchup=False,
