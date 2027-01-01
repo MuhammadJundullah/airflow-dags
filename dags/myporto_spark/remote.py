@@ -17,6 +17,15 @@ def check_config(layer):
             raise ValueError(f"Expected DBT_SPARK_{key}={default}")
 
 
+def current_snapshot_id(cursor, table):
+    # The REST endpoint rejects the encoded namespace separator in .snapshots queries.
+    cursor.execute(f"SHOW TBLPROPERTIES {table} ('current-snapshot-id')")
+    row = cursor.fetchone()
+    if not row or not str(row[-1]).isdecimal():
+        raise RuntimeError(f"Missing Iceberg current-snapshot-id for {table}")
+    return int(row[-1])
+
+
 def publish(layer):
     names = LAYERS[layer][1]
     # Only publish when this particular dbt invocation built the complete layer.
@@ -36,22 +45,20 @@ def publish(layer):
             raise RuntimeError("Unexpected Spark catalog or session timezone")
         # Check the whole staging layer before replacing any production table.
         for name in names:
-            cursor.execute(f"select count(*) from lake.{stage}.{name}.snapshots")
-            if cursor.fetchone()[0] < 1:
-                raise RuntimeError(f"Missing Iceberg snapshot for {stage}.{name}")
+            current_snapshot_id(cursor, f"lake.{stage}.{name}")
         cursor.execute(f"create namespace if not exists lake.{layer}")
         for name in names:
             source = f"lake.{stage}.{name}"
             target = f"lake.{layer}.{name}"
             print(f"Publishing {source} -> {target}", flush=True)
             cursor.execute(f"create or replace table {target} using iceberg as select * from {source}")
+            snapshot = current_snapshot_id(cursor, target)
             cursor.execute(f"""
                 select (select count(*) from {source}),
-                       (select count(*) from {target}),
-                       (select max(committed_at) from {target}.snapshots)
+                       (select count(*) from {target})
             """)
-            staged, written, snapshot = cursor.fetchone()
-            if staged != written or snapshot is None:
+            staged, written = cursor.fetchone()
+            if staged != written:
                 raise RuntimeError(f"Iceberg verification failed for {target}")
             print(f"Verified {target} rows={written} snapshot={snapshot}", flush=True)
 
