@@ -17,7 +17,7 @@ def bronze_date(logical_date, dag_run):
 
 
 def build(layer):
-    script = Path(__file__).resolve().parent / "myporto_spark" / "build.sh"
+    script = Path(__file__).resolve().parents[1] / "spark" / "build.sh"
     return BashOperator(
         task_id=f"build_{layer}",
         bash_command='exec bash "$SPARK_BUILD_SCRIPT" "$DBT_LAYER"',
@@ -37,7 +37,7 @@ def build(layer):
 
 
 with DAG(
-    dag_id="myporto_dbt_iceberg_V3",
+    dag_id="myporto_dbt_iceberg_V4",
     schedule="30 0 * * *",
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
     catchup=False,

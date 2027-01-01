@@ -4,10 +4,11 @@ umask 077
 layer=${1:?missing layer}
 case "$layer" in silver|gold) ;; *) exit 2 ;; esac
 base=$(cd "$(dirname "$0")" && pwd)
-project=${MYPORTO_DBT_PROJECT_DIR:-/opt/airflow/dbt/myporto}
+root=$(dirname "$base")
+project=${MYPORTO_DBT_PROJECT_DIR:-$root/dbt/myporto}
 venv=${MYPORTO_DBT_VENV:-/opt/airflow/dbt-venv}
 export PATH="$venv/bin:$PATH"
-export PYTHONPATH="$(dirname "$project"):$base/.."
+export PYTHONPATH="$base:$root/dags"
 export DBT_LAYER="$layer"
 export DBT_SPARK_SCHEMA="myporto_stage_$layer"
 export DBT_SEND_ANONYMOUS_USAGE_STATS=false DBT_VERSION_CHECK=false

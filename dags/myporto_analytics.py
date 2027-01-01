@@ -92,7 +92,7 @@ with DAG(
 ) as dag:
     wait = ExternalTaskSensor(
         task_id="wait_for_dbt",
-        external_dag_id="myporto_dbt_iceberg_V2",
+        external_dag_id="myporto_dbt_iceberg_V4",
         execution_delta=timedelta(minutes=30),  # 08:00 WIB -> 00:30 UTC
         failed_states=["failed"],
         mode="reschedule",

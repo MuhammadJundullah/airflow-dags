@@ -9,7 +9,8 @@ import subprocess
 import sys
 from uuid import uuid4
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = Path(os.getenv("MYPORTO_DBT_PROJECT_DIR") or ROOT / "dbt" / "myporto")
 DBT = Path(sys.executable).with_name("dbt")
 CONFIG = Path("/dev/shm/myporto-spark.json")
 SECRET = "DBT_ENV_SECRET_SPARK_TOKEN"
@@ -118,7 +119,7 @@ def main(args):
         return
     configure()
     if args == ["debug"]:
-        subprocess.run([DBT, "debug", "--profiles-dir", "."], cwd=ROOT / "myporto", check=True)
+        subprocess.run([DBT, "debug", "--profiles-dir", "."], cwd=PROJECT, check=True)
         return
     for layer in ("silver", "gold"):
         if args == ["build", "--select", f"tag:{layer}", "--profiles-dir", "."]:
