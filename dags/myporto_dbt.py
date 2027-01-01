@@ -37,7 +37,7 @@ def build(layer):
 
 
 with DAG(
-    dag_id="myporto_dbt_iceberg_V4",
+    dag_id="myporto_dbt_iceberg_V5",
     schedule="30 0 * * *",
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
     catchup=False,

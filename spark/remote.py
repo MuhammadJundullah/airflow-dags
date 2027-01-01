@@ -38,14 +38,18 @@ def publish(layer):
     if not any(r["status"] == "pass" for r in results):
         raise RuntimeError(f"No data tests passed for {layer}")
 
-    stage = os.environ["DBT_SPARK_SCHEMA"]
+    stage = f"myporto_stage_{layer}"
+    if layer not in ("silver", "gold") or os.environ["DBT_SPARK_SCHEMA"] != stage:
+        raise RuntimeError("Unexpected staging namespace")
     with connect() as conn, conn.cursor() as cursor:
         cursor.execute("select current_catalog(), current_timezone()")
         if tuple(cursor.fetchone()) != ("lake", "UTC"):
             raise RuntimeError("Unexpected Spark catalog or session timezone")
         # Check the whole staging layer before replacing any production table.
+        snapshots = {}
         for name in names:
-            current_snapshot_id(cursor, f"lake.{stage}.{name}")
+            source = f"lake.{stage}.{name}"
+            snapshots[source] = current_snapshot_id(cursor, source)
         cursor.execute(f"create namespace if not exists lake.{layer}")
         for name in names:
             source = f"lake.{stage}.{name}"
@@ -61,6 +65,16 @@ def publish(layer):
             if staged != written:
                 raise RuntimeError(f"Iceberg verification failed for {target}")
             print(f"Verified {target} rows={written} snapshot={snapshot}", flush=True)
+
+        # Only purge this build's staging tables after the entire layer is verified.
+        for source, snapshot in snapshots.items():
+            if current_snapshot_id(cursor, source) != snapshot:
+                raise RuntimeError(f"Staging changed during publish, keeping {source}")
+        for source in snapshots:
+            cursor.execute(f"DROP TABLE IF EXISTS {source} PURGE")
+            print(f"Purged {source}", flush=True)
+        cursor.execute(f"DROP NAMESPACE IF EXISTS lake.{stage} RESTRICT")
+        print(f"Removed staging namespace lake.{stage}", flush=True)
 
 
 if __name__ == "__main__":
