@@ -74,7 +74,8 @@ def export(layer):
 
     props = catalog_properties(Connection.get(CONNECTION))
     catalog = load_catalog(CONNECTION, **props)
-    names = (*SILVER, "app_logs") if layer == "bronze" else LAYERS[layer][1]
+    # Keep raw application logs in Iceberg. Export traffic aggregates via Gold.
+    names = SILVER if layer == "bronze" else LAYERS[layer][1]
     hook = BigQueryHook(gcp_conn_id="2", use_legacy_sql=False)
     with closing(hook.get_client(project_id=PROJECT_ID)) as client:
         dataset = get_dataset(client, bigquery)
@@ -82,7 +83,7 @@ def export(layer):
 
 
 with DAG(
-    dag_id="myporto_iceberg_to_bigquery_analytics",
+    dag_id="myporto_iceberg_to_bigquery_analytics_V2",
     schedule="0 8 * * *",
     start_date=pendulum.datetime(2026, 1, 1, tz="Asia/Jakarta"),
     catchup=False,
