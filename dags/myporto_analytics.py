@@ -35,24 +35,27 @@ def publish_layer(catalog, client, dataset, bigquery, layer, names, props):
                 raise ValueError(f"Endpoint S3 tidak sesuai untuk {source}")
         if table.current_snapshot() is None:
             raise ValueError(f"{source} belum punya snapshot")
-        data = table.scan().to_arrow()
-        if any(column.lower() == "password" for column in data.column_names):
-            raise ValueError(f"Ekspor {source} dibatalkan karena ada kolom password")
-
         # Replace each table only when BigQuery successfully loads the Parquet file.
         config = bigquery.LoadJobConfig(
             source_format=bigquery.SourceFormat.PARQUET,
             write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
         )
         with TemporaryFile() as parquet:
-            pq.write_table(data, parquet)
+            row_count = 0
+            with table.scan().to_arrow_batch_reader() as batches:
+                if any(column.lower() == "password" for column in batches.schema.names):
+                    raise ValueError(f"Ekspor {source} dibatalkan karena ada kolom password")
+                with pq.ParquetWriter(parquet, batches.schema) as writer:
+                    for batch in batches:
+                        writer.write_batch(batch)
+                        row_count += batch.num_rows
             job = client.load_table_from_file(
                 parquet, destination, rewind=True, job_config=config, location=dataset.location
             )
             job.result()
-        if job.output_rows != data.num_rows:
-            raise ValueError(f"{destination}: {job.output_rows} dari {data.num_rows} baris")
-        logging.info("%s -> %s (%d baris)", source, destination, data.num_rows)
+        if job.output_rows != row_count:
+            raise ValueError(f"{destination}: {job.output_rows} dari {row_count} baris")
+        logging.info("%s -> %s (%d baris)", source, destination, row_count)
 
 
 @task.branch
@@ -71,7 +74,7 @@ def export(layer):
 
     props = catalog_properties(Connection.get(CONNECTION))
     catalog = load_catalog(CONNECTION, **props)
-    names = SILVER if layer == "bronze" else LAYERS[layer][1]
+    names = (*SILVER, "app_logs") if layer == "bronze" else LAYERS[layer][1]
     hook = BigQueryHook(gcp_conn_id="2", use_legacy_sql=False)
     with closing(hook.get_client(project_id=PROJECT_ID)) as client:
         dataset = get_dataset(client, bigquery)

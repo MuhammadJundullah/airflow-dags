@@ -14,7 +14,10 @@ SILVER = (
 )
 LAYERS = {
     "silver": ("bronze", SILVER),
-    "gold": ("silver", ("portfolio_summary",)),
+    "gold": ("silver", (
+        "portfolio_summary", "mart_portfolio", "mart_user_engagement",
+        "mart_traffic", "mart_technology",
+    )),
 }
 
 
@@ -49,6 +52,11 @@ def run_layer(catalog, layer, props):
             if table.io.properties.get("s3.endpoint") != props["s3.endpoint"]:
                 raise ValueError("Endpoint S3 berbeda dari koneksi Airflow")
 
+    def load_table(identifier):
+        table = catalog.load_table(identifier)
+        check_endpoint(table)
+        return table
+
     source, outputs = LAYERS[layer]
     with TemporaryDirectory(prefix=f"myporto-{layer}-") as tmp:
         work = Path(tmp) / "project"
@@ -56,8 +64,7 @@ def run_layer(catalog, layer, props):
         (work / "input").mkdir()
         (work / "output").mkdir()
         for name in SILVER:
-            table = catalog.load_table(f"{source}.{name}")
-            check_endpoint(table)
+            table = load_table(f"{source}.{name}")
             data = table.scan().to_arrow()
             if name == "fact_projects" and "featured" not in data.column_names:
                 # Older snapshots lack the flag. Preserve unknown values in silver.
@@ -66,11 +73,30 @@ def run_layer(catalog, layer, props):
             pq.write_table(data, work / "input" / f"{name}.parquet")
             del data
 
+        if layer == "gold":
+            # Silver omits timestamps. Read just the ownership and activity fields.
+            activity = []
+            columns = ("owner_id", "created_at", "updated_at")
+            for name in ("dim_about", "dim_techstack", "fact_projects",
+                         "fact_certificates", "fact_experiences"):
+                table = load_table(f"bronze.{name}")
+                rows = table.scan(selected_fields=columns).to_arrow()
+                activity.append(rows.select(columns))
+            pq.write_table(pa.concat_tables(activity), work / "input" / "activity.parquet")
+
+            logs = load_table("bronze.app_logs")
+            fields = ("event_timestamp", "service", "environment", "trace_id",
+                      "method", "path", "message", "kafka_topic", "kafka_partition", "kafka_offset")
+            with logs.scan(selected_fields=fields).to_arrow_batch_reader() as batches:
+                with pq.ParquetWriter(work / "input" / "app_logs.parquet", batches.schema) as writer:
+                    for batch in batches:
+                        writer.write_batch(batch)
+
         subprocess.run(
             [os.environ.get("MYPORTO_DBT_BIN", "/opt/airflow/dbt-venv/bin/dbt"),
              "build", "--select", f"tag:{layer}", "--profiles-dir", "."],
             check=True, cwd=work,
-            env={"PATH": os.environ["PATH"], "HOME": tmp,
+            env={"PATH": os.environ["PATH"], "HOME": tmp, "TZ": "UTC",
                  "DBT_SEND_ANONYMOUS_USAGE_STATS": "false", "DBT_VERSION_CHECK": "false"},
         )
         files = {name: work / "output" / f"{name}.parquet" for name in outputs}
