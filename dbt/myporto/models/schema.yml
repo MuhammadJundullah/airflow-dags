@@ -1,0 +1,60 @@
+version: 2
+models:
+  - name: dim_users
+    columns:
+      - name: id
+        data_tests: [not_null, unique]
+  - name: dim_about
+    columns:
+      - name: id
+        data_tests: [not_null, unique]
+  - name: dim_techstack
+    columns:
+      - name: id
+        data_tests: [not_null, unique]
+  - name: dim_jobdesk
+    columns:
+      - name: id
+        data_tests: [not_null, unique]
+  - name: fact_projects
+    columns:
+      - name: id
+        data_tests: [not_null, unique]
+  - name: fact_certificates
+    columns:
+      - name: id
+        data_tests: [not_null, unique]
+  - name: fact_educations
+    columns:
+      - name: id
+        data_tests: [not_null, unique]
+  - name: fact_experiences
+    columns:
+      - name: id
+        data_tests: [not_null, unique]
+  - name: portfolio_summary
+    columns:
+      - name: owner_id
+        data_tests: [not_null, unique]
+  - name: mart_portfolio
+    columns:
+      - name: owner_id
+        data_tests: [not_null, unique]
+      - name: completeness_pct
+        data_tests: [not_null]
+  - name: mart_user_engagement
+    columns:
+      - name: owner_id
+        data_tests: [not_null, unique]
+  - name: mart_technology
+    columns:
+      - name: technology
+        data_tests: [not_null, unique]
+  - name: mart_traffic
+    columns:
+      - name: visit_date
+        data_tests: [not_null]
+      - name: page_path
+        data_tests: [not_null]
+      - name: page_requests
+        data_tests: [not_null]

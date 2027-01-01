@@ -1,24 +1,38 @@
+"""Orchestrate remote Spark SQL only. Keep the DAG ID used by BigQuery."""
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
+from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
-from airflow.sdk import DAG, Connection, get_current_context, task
+from airflow.sdk import DAG
 
 
-@task.branch
-def select_input():
-    # Manual runs rebuild from the current snapshots without waiting for a cron run.
-    if get_current_context()["dag_run"].run_type == "manual":
-        return "use_current_bronze"
-    return "wait_for_bronze"
+def bronze_date(logical_date, dag_run):
+    # Manual triggers should also wait for the most recent scheduled Bronze run.
+    if dag_run.run_type != "manual":
+        return logical_date
+    when = dag_run.run_after.astimezone(timezone.utc)
+    scheduled = when.replace(hour=0, minute=30, second=0, microsecond=0)
+    return scheduled if scheduled <= when else scheduled - timedelta(days=1)
 
 
-@task
-def transform(layer):
-    from myporto_layers import CONNECTION, catalog_properties, run_layer
-    from pyiceberg.catalog import load_catalog
-
-    props = catalog_properties(Connection.get(CONNECTION))
-    run_layer(load_catalog(CONNECTION, **props), layer, props)
+def build(layer):
+    return BashOperator(
+        task_id=f"build_{layer}",
+        bash_command='exec bash "$SPARK_BUILD_SCRIPT" "$DBT_LAYER"',
+        env={
+            "SPARK_BUILD_SCRIPT": str(Path(__file__).resolve().parent / "myporto_spark" / "build.sh"),
+            "DBT_LAYER": layer,
+        },
+        append_env=True,
+        do_xcom_push=False,
+        skip_on_exit_code=None,
+        execution_timeout=timedelta(minutes=45),
+        retries=2,
+        retry_delay=timedelta(minutes=2),
+        retry_exponential_backoff=True,
+        max_retry_delay=timedelta(minutes=5),
+    )
 
 
 with DAG(
@@ -27,21 +41,20 @@ with DAG(
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
     catchup=False,
     max_active_runs=1,
-    tags=["myporto", "iceberg", "dbt", "duckdb"],
+    dagrun_timeout=timedelta(hours=3),
+    tags=["myporto", "iceberg", "dbt", "spark"],
 ) as dag:
-    from airflow.providers.standard.operators.empty import EmptyOperator
-
     wait = ExternalTaskSensor(
         task_id="wait_for_bronze",
         external_dag_id="myporto_postgres_to_iceberg_etl_V4",
+        execution_date_fn=bronze_date,
+        allowed_states=["success"],
         failed_states=["failed"],
         mode="reschedule",
         poke_interval=60,
         timeout=7200,
+        execution_timeout=timedelta(minutes=3),
+        retries=1,
+        retry_delay=timedelta(minutes=1),
     )
-    current = EmptyOperator(task_id="use_current_bronze")
-    silver = transform.override(
-        task_id="build_silver", trigger_rule="none_failed_min_one_success"
-    )("silver")
-    gold = transform.override(task_id="build_gold")("gold")
-    select_input() >> [wait, current] >> silver >> gold
+    wait >> build("silver") >> build("gold")

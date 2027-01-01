@@ -1,0 +1,12 @@
+name: myporto
+version: '1.0.0'
+config-version: 2
+profile: myporto
+models:
+  myporto:
+    +materialized: table
+    +file_format: iceberg
+    silver:
+      +tags: [silver]
+    gold:
+      +tags: [gold]

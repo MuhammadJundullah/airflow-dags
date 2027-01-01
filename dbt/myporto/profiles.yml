@@ -1,0 +1,23 @@
+myporto:
+  target: "{{ env_var('DBT_SPARK_TARGET', 'space') }}"
+  outputs:
+    space: &space
+      type: spark
+      method: http
+      host: "{{ env_var('DBT_SPARK_HOST') }}"
+      port: "{{ env_var('DBT_SPARK_PORT', '443') | int }}"
+      organization: "0"
+      cluster: spark
+      token: "{{ env_var('DBT_ENV_SECRET_SPARK_TOKEN', '') }}"
+      schema: "{{ env_var('DBT_SPARK_SCHEMA', 'myporto_dbt_preview') }}"
+      threads: 1
+      poll_interval: 1
+      server_side_parameters:
+        spark.sql.session.timeZone: UTC
+        spark.sql.defaultCatalog: "{{ env_var('DBT_SPARK_CATALOG', 'lake') }}"
+    thrift:
+      <<: *space
+      method: thrift
+      port: "{{ env_var('DBT_SPARK_PORT', '10000') | int }}"
+      user: "{{ env_var('DBT_SPARK_USER', 'dbt') }}"
+      auth: "{{ env_var('DBT_SPARK_AUTH', 'NONE') }}"

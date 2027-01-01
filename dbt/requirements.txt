@@ -1,0 +1,4 @@
+dbt-core==1.11.17
+dbt-spark[PyHive]==1.11.1
+# Preserve the external DAG's Parquet handoff after dbt tests succeed.
+pyarrow>=18,<28
