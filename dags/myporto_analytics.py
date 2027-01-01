@@ -9,7 +9,7 @@ from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
 from airflow.sdk import DAG, Connection, get_current_context, task
 
 PROJECT_ID = "project-6b44e885-577a-4e5b-82a"
-DATASET = f"{PROJECT_ID}.analytics"
+DATASET = f"{PROJECT_ID}.Analytics"
 
 
 def get_dataset(client, bigquery):
@@ -83,7 +83,7 @@ def export(layer):
 
 
 with DAG(
-    dag_id="myporto_iceberg_to_bigquery_analytics_V2",
+    dag_id="myporto_iceberg_to_bigquery_analytics_V3",
     schedule="0 8 * * *",
     start_date=pendulum.datetime(2026, 1, 1, tz="Asia/Jakarta"),
     catchup=False,
