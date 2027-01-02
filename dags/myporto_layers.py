@@ -1,5 +1,6 @@
-"""Shared model names and Iceberg connection settings for BigQuery export."""
+"""Shared DAG ID, model names and Iceberg connection settings."""
 
+DBT_DAG_ID = "myporto_dbt_iceberg_V5"
 CONNECTION = "apache_iceberg_datalake_huggingface"
 SILVER = (
     "dim_users", "dim_about", "dim_techstack", "dim_jobdesk",

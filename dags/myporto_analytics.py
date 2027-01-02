@@ -7,6 +7,7 @@ from tempfile import TemporaryFile
 import pendulum
 from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
 from airflow.sdk import DAG, Connection, get_current_context, task
+from myporto_layers import DBT_DAG_ID
 
 PROJECT_ID = "project-6b44e885-577a-4e5b-82a"
 DATASET = f"{PROJECT_ID}.Analytics"
@@ -93,7 +94,7 @@ with DAG(
 ) as dag:
     wait = ExternalTaskSensor(
         task_id="wait_for_dbt",
-        external_dag_id="myporto_dbt_iceberg_V4",
+        external_dag_id=DBT_DAG_ID,
         execution_delta=timedelta(minutes=30),  # 08:00 WIB -> 00:30 UTC
         failed_states=["failed"],
         mode="reschedule",

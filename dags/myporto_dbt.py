@@ -5,6 +5,7 @@ from pathlib import Path
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
 from airflow.sdk import DAG, literal
+from myporto_layers import DBT_DAG_ID
 
 
 def bronze_date(logical_date, dag_run):
@@ -37,7 +38,7 @@ def build(layer):
 
 
 with DAG(
-    dag_id="myporto_dbt_iceberg_V5",
+    dag_id=DBT_DAG_ID,
     schedule="30 0 * * *",
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
     catchup=False,
