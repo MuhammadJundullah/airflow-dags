@@ -40,7 +40,9 @@ def resolve_table_name(pg_hook: PostgresHook, name: str) -> str:
 
 def run_etl_table(postgres_table: str, bq_table: str):
     # 1. EXTRACT
-    pg_hook = PostgresHook(postgres_conn_id="1")
+    from myporto_postgres import source_hook
+
+    pg_hook = source_hook(postgres_table)
     real_name = resolve_table_name(pg_hook, postgres_table)
     engine = pg_hook.get_sqlalchemy_engine()
     df = pd.read_sql(f'SELECT * FROM {PG_SCHEMA}."{real_name}";', engine)

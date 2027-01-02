@@ -159,7 +159,7 @@ def catalog_config(connection):
 
 @task
 def load_iceberg(source, destination):
-    from airflow.providers.postgres.hooks.postgres import PostgresHook
+    from myporto_postgres import source_hook
     from pyiceberg.catalog import load_catalog
 
     properties = catalog_config(get_iceberg_connection())
@@ -167,7 +167,7 @@ def load_iceberg(source, destination):
 
     identifier = f"{BRONZE_NAMESPACE}.{destination}"
     catalog.create_namespace_if_not_exists(BRONZE_NAMESPACE)
-    hook = PostgresHook(postgres_conn_id="1")
+    hook = source_hook(source)
     with closing(hook.get_conn()) as conn, closing(conn.cursor()) as cursor:
         data = extract_table(cursor, source)
 
