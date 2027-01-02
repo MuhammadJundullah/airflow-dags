@@ -112,8 +112,9 @@ def overwrite_bronze(table, data):
                         raise ValueError(f"Tipe tanggal tidak didukung: {name} {existing[name]}")
                     schema.delete_column(name)
                 schema.add_column(name, StringType())
-            if "was_edited" in data.column_names and "was_edited" not in existing:
-                schema.add_column("was_edited", BooleanType())
+            for name in ("was_edited", "featured"):
+                if name in data.column_names and name not in existing:
+                    schema.add_column(name, BooleanType())
         tx.overwrite(data)
 
 
