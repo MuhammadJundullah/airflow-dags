@@ -1,5 +1,6 @@
 -- Aggregate each fact independently so joins cannot multiply counts.
 {% set counts = {
+    'blog_posts': 'fact_blog_posts',
     'certificates': 'fact_certificates',
     'educations': 'fact_educations',
     'experiences': 'fact_experiences',
@@ -32,6 +33,7 @@ select
     coalesce(p.total, 0) as projects,
     coalesce(p.published, 0) as published_projects,
     coalesce(p.featured, 0) as featured_projects,
+    coalesce(blog_posts.total, 0) as blog_posts,
     coalesce(certificates.total, 0) as certificates,
     coalesce(educations.total, 0) as educations,
     coalesce(experiences.total, 0) as experiences,

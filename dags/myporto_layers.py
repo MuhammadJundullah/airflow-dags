@@ -4,7 +4,7 @@ DBT_DAG_ID = "myporto_dbt_iceberg_V5"
 CONNECTION = "apache_iceberg_datalake_huggingface"
 SILVER = (
     "dim_users", "dim_about", "dim_techstack", "dim_jobdesk",
-    "fact_projects", "fact_certificates", "fact_educations", "fact_experiences",
+    "fact_projects", "fact_blog_posts", "fact_certificates", "fact_educations", "fact_experiences",
 )
 LAYERS = {
     "silver": ("bronze", SILVER),

@@ -9,6 +9,7 @@ from airflow.sdk.exceptions import AirflowFailException, AirflowNotFoundExceptio
 ICEBERG_CONN_ID = "apache_iceberg_datalake_huggingface"
 
 BRONZE_NAMESPACE = "bronze"
+AUDIT_DATES = ("created_at", "updated_at")
 
 TABLES = {
     "Users": "dim_users",
@@ -16,6 +17,7 @@ TABLES = {
     "Educations": "fact_educations",
     "Experiences": "fact_experiences",
     "Projects": "fact_projects",
+    "BlogPost": "fact_blog_posts",
     "About": "dim_about",
     "Jobdesk": "dim_jobdesk",
     "TechStack": "dim_techstack",
@@ -56,15 +58,33 @@ def extract_table(cursor, source):
         return '"' + identifier.replace('"', '""') + '"'
 
     fields = []
+    expressions = []
+    audit = {}
     for _, name, dtype in columns:
         if dtype not in types:
             raise ValueError(f"Tipe {dtype} belum didukung untuk {source}.{name}")
-        fields.append(pa.field(name.lower(), types[dtype]))
+        expression = quote(name)
+        arrow_type = types[dtype]
+        if name.lower() in AUDIT_DATES:
+            audit[name.lower()] = expression
+            # Prisma stores naive timestamps in UTC. Convert to WIB before dropping time.
+            if dtype == "timestamp without time zone":
+                expression += " AT TIME ZONE 'UTC'"
+            if dtype.startswith("timestamp"):
+                expression += " AT TIME ZONE 'Asia/Jakarta'"
+            expression = f"to_char({expression}, 'DD/MM/YYYY')"
+            arrow_type = pa.string()
+        expressions.append(expression)
+        fields.append(pa.field(name.lower(), arrow_type))
+    if all(key in audit for key in AUDIT_DATES):
+        created, updated = (audit[key] for key in AUDIT_DATES)
+        expressions.append(f"{updated} IS NOT NULL AND ({created} IS NULL OR {updated} > {created})")
+        fields.append(pa.field("was_edited", pa.bool_()))
     schema = pa.schema(fields)
     if len(set(schema.names)) != len(fields):
         raise ValueError(f"Nama kolom duplikat setelah diubah ke huruf kecil di {source}")
 
-    projection = ", ".join(quote(name) for _, name, _ in columns)
+    projection = ", ".join(expressions)
     cursor.execute(f"SELECT {projection} FROM public.{quote(columns[0][0])}")
     rows = [
         {
@@ -74,6 +94,27 @@ def extract_table(cursor, source):
         for row in cursor
     ]
     return pa.Table.from_pylist(rows, schema=schema)
+
+
+def overwrite_bronze(table, data):
+    from pyiceberg.types import BooleanType, DateType, StringType, TimestampType, TimestamptzType
+
+    existing = {field.name: field.field_type for field in table.schema().fields}
+    # Iceberg cannot promote a timestamp to string. Replace its field ID and
+    # the full snapshot in one commit so readers never see half-migrated data.
+    with table.transaction() as tx:
+        with tx.update_schema() as schema:
+            for name in AUDIT_DATES:
+                if name not in data.column_names or isinstance(existing.get(name), StringType):
+                    continue
+                if name in existing:
+                    if not isinstance(existing[name], (TimestampType, TimestamptzType, DateType)):
+                        raise ValueError(f"Tipe tanggal tidak didukung: {name} {existing[name]}")
+                    schema.delete_column(name)
+                schema.add_column(name, StringType())
+            if "was_edited" in data.column_names and "was_edited" not in existing:
+                schema.add_column("was_edited", BooleanType())
+        tx.overwrite(data)
 
 
 def get_iceberg_connection():
@@ -135,7 +176,7 @@ def load_iceberg(source, destination):
         if table.io.properties.get("s3.endpoint") != properties["s3.endpoint"]:
             raise AirflowFailException("Endpoint S3 dari katalog berbeda dari koneksi Airflow.")
     try:
-        table.overwrite(data)
+        overwrite_bronze(table, data)
     except OSError as exc:
         if "ACCESS_DENIED" not in str(exc) and "AccessDenied" not in str(exc):
             raise

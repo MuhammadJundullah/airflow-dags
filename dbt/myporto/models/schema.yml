@@ -16,6 +16,19 @@ models:
     columns:
       - name: id
         data_tests: [not_null, unique]
+  - name: fact_blog_posts
+    description: Satu baris per BlogPost, termasuk artikel yang belum dipublikasikan.
+    columns:
+      - name: id
+        description: ID artikel dari PostgreSQL dalam bentuk teks.
+      - name: owner_id
+        description: ID pengguna pemilik artikel.
+      - name: published_at
+        description: Timestamp publikasi asli, dapat bernilai NULL.
+      - name: created_at
+        description: Tanggal pembuatan dalam WIB.
+      - name: updated_at
+        description: Tanggal perubahan terakhir dalam WIB.
   - name: fact_projects
     columns:
       - name: id

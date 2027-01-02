@@ -104,6 +104,10 @@ with DAG(
     def task_projects():
         run_etl_table("Projects", "fact_projects")
 
+    @task(task_id="etl_blogpost")
+    def task_blogpost():
+        run_etl_table("BlogPost", "fact_blog_posts")
+
     @task(task_id="etl_about")
     def task_about():
         run_etl_table("About", "dim_about")
@@ -121,6 +125,7 @@ with DAG(
         task_educations(),
         task_experiences(),
         task_projects(),
+        task_blogpost(),
         task_about(),
         task_jobdesk(),
         task_techstack(),
